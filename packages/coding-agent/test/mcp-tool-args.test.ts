@@ -35,6 +35,28 @@ function createSearchToolDefinition(): MCPToolDefinition {
 	};
 }
 
+function createDependentOptionToolDefinition(): MCPToolDefinition {
+	return {
+		name: "save_comment",
+		description: "Save a comment",
+		inputSchema: {
+			type: "object",
+			properties: {
+				issueId: { type: "string" },
+				body: { type: "string" },
+				statusUpdateId: { type: "string" },
+				statusUpdateType: {
+					type: "string",
+					enum: ["project", "initiative"],
+					description:
+						"Type of status update named by `statusUpdateId`, as returned by `get_status_updates`. Only valid together with `statusUpdateId`; omit to check both project and initiative status updates.",
+				},
+			},
+			required: ["body"],
+		},
+	};
+}
+
 function createCapturedConnection(calls: CapturedRequest[]): MCPServerConnection {
 	const transport = createMockTransport(
 		new Map([["tools/call", [{ content: [{ type: "text", text: "ok" }] }]]]),
@@ -92,6 +114,65 @@ describe("MCP tool arguments", () => {
 				params: {
 					name: "search",
 					arguments: { symbol: "Foo", language: "", line: 0, exact: false },
+				},
+			},
+		]);
+	});
+
+	it("omits an optional argument when its declared dependency is an empty placeholder", async () => {
+		const calls: CapturedRequest[] = [];
+		const tool = new MCPTool(createCapturedConnection(calls), createDependentOptionToolDefinition());
+
+		await tool.execute(
+			"call-1",
+			{
+				issueId: "ALK-210",
+				body: "Decision evidence",
+				statusUpdateId: "",
+				statusUpdateType: "project",
+			},
+			undefined,
+			unusedContext,
+			undefined,
+		);
+
+		expect(calls).toEqual([
+			{
+				method: "tools/call",
+				params: {
+					name: "save_comment",
+					arguments: { issueId: "ALK-210", body: "Decision evidence" },
+				},
+			},
+		]);
+	});
+
+	it("preserves an optional argument when its declared dependency is present", async () => {
+		const calls: CapturedRequest[] = [];
+		const tool = new MCPTool(createCapturedConnection(calls), createDependentOptionToolDefinition());
+
+		await tool.execute(
+			"call-1",
+			{
+				body: "Status update evidence",
+				statusUpdateId: "update-1",
+				statusUpdateType: "project",
+			},
+			undefined,
+			unusedContext,
+			undefined,
+		);
+
+		expect(calls).toEqual([
+			{
+				method: "tools/call",
+				params: {
+					name: "save_comment",
+					arguments: {
+						body: "Status update evidence",
+						statusUpdateId: "update-1",
+						statusUpdateType: "project",
+					},
 				},
 			},
 		]);

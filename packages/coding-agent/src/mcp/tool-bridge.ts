@@ -76,6 +76,20 @@ function isUnusedOptionalPlaceholder(value: unknown): boolean {
 	);
 }
 
+function optionalArgDependencies(property: unknown, properties: Record<string, unknown>): string[] {
+	if (typeof property !== "object" || property === null || Array.isArray(property)) return [];
+	const description = (property as Record<string, unknown>).description;
+	if (typeof description !== "string") return [];
+	const dependencies: string[] = [];
+	for (const match of description.matchAll(/\bonly valid together with `([^`]+)`/gi)) {
+		const dependency = match[1];
+		if (dependency && Object.hasOwn(properties, dependency) && !dependencies.includes(dependency)) {
+			dependencies.push(dependency);
+		}
+	}
+	return dependencies;
+}
+
 function omitUnusedOptionalArgs(args: MCPToolArgs, inputSchema: MCPToolDefinition["inputSchema"]): MCPToolArgs {
 	const properties = inputSchema.properties;
 	if (!properties) return args;
@@ -84,6 +98,19 @@ function omitUnusedOptionalArgs(args: MCPToolArgs, inputSchema: MCPToolDefinitio
 	const required = new Set(inputSchema.required ?? []);
 	for (const [key, value] of Object.entries(args)) {
 		if (required.has(key) || !Object.hasOwn(properties, key) || !isUnusedOptionalPlaceholder(value)) {
+			continue;
+		}
+		cleaned ??= { ...args };
+		delete cleaned[key];
+	}
+
+	for (const [key, value] of Object.entries(cleaned ?? args)) {
+		if (required.has(key) || isUnusedOptionalPlaceholder(value)) continue;
+		const dependencies = optionalArgDependencies(properties[key], properties);
+		if (
+			dependencies.length === 0 ||
+			dependencies.some(dependency => !isUnusedOptionalPlaceholder((cleaned ?? args)[dependency]))
+		) {
 			continue;
 		}
 		cleaned ??= { ...args };
